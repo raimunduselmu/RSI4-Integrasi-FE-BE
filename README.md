@@ -2,8 +2,6 @@
 
 Aplikasi full-stack untuk menjelajahi warung kantin, membaca dan menulis review, serta mengelola warung berdasarkan peran pengguna. Frontend React memanggil REST API Express melalui **Axios**, dan backend menyimpan data di **SQL Server**.
 
-Dikerjakan oleh: [isi nama] - [isi NIM] - [isi kelas]
-
 ## Teknologi
 
 | Bagian | Teknologi |
