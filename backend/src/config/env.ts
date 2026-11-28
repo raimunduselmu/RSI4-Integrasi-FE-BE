@@ -33,6 +33,9 @@ export const env = {
     /\/$/,
     '',
   ),
+  // true jika backend berada di belakang reverse proxy, agar req.ip memakai
+  // X-Forwarded-For. Biarkan false saat development agar IP tidak bisa dipalsukan.
+  trustProxy: process.env.TRUST_PROXY?.trim() === 'true',
   authCookieName: process.env.AUTH_COOKIE_NAME?.trim() || 'kantin_session',
   jwtSecret: required('JWT_SECRET'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN?.trim() || '1d',

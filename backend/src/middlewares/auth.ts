@@ -72,6 +72,32 @@ export const authenticate: RequestHandler = async (
   }
 };
 
+/**
+ * Autentikasi opsional: jika cookie valid, `req.user` diisi; jika tidak ada
+ * atau tidak valid, request tetap diteruskan sebagai tamu. Dipakai endpoint
+ * publik (daftar review) dan logout (agar audit LOGOUT tahu siapa pelakunya).
+ */
+export const optionalAuthenticate: RequestHandler = async (
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+) => {
+  const token = extractToken(req);
+
+  if (!token) return next();
+
+  try {
+    const user = await loadCurrentUser(token);
+    if (user) req.user = user;
+  } catch (error) {
+    if (!isJwtError(error)) {
+      console.error('optionalAuthenticate gagal membaca sesi:', error);
+    }
+  }
+
+  return next();
+};
+
 export function getUser(req: Request): AuthUser {
   if (!req.user) {
     throw new UnauthorizedError('Endpoint ini membutuhkan sesi login.');

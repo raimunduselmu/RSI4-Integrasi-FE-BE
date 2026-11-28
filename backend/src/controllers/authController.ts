@@ -3,6 +3,7 @@ import { getUser } from '../middlewares/auth.ts';
 import type { LoginInput, RegisterInput } from '../schemas/authSchema.ts';
 import { AuthService } from '../services/authService.ts';
 import { clearAuthCookie, setAuthCookie } from '../utils/cookie.ts';
+import { getRequestContext } from '../utils/requestContext.ts';
 
 export class AuthController {
   constructor(private readonly authService: AuthService = new AuthService()) {}
@@ -22,7 +23,7 @@ export class AuthController {
 
   login = async (req: Request, res: Response): Promise<void> => {
     const input = req.body as LoginInput;
-    const result = await this.authService.login(input);
+    const result = await this.authService.login(input, getRequestContext(req));
 
     setAuthCookie(res, result.token);
     res.status(200).json({
@@ -39,7 +40,14 @@ export class AuthController {
     res.status(200).json({ status: 'success', data });
   };
 
-  logout = async (_req: Request, res: Response): Promise<void> => {
+  logout = async (req: Request, res: Response): Promise<void> => {
+    try {
+      await this.authService.logout(req.user, getRequestContext(req));
+    } catch (error) {
+      // Lapisan pengaman kedua: logout tidak boleh gagal karena audit.
+      console.error('Audit LOGOUT gagal dicatat:', error);
+    }
+
     clearAuthCookie(res);
     res.status(200).json({
       status: 'success',

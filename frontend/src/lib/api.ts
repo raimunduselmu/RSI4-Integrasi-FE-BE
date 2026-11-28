@@ -1,6 +1,8 @@
 import type {
   ApiResponse,
   AuditLog,
+  AuditLogPage,
+  AuditLogQuery,
   CreateOwnerInput,
   Flag,
   FlagInput,
@@ -99,6 +101,7 @@ export const flagsApi = {
 };
 
 export const auditApi = {
-  list: (params?: { action?: string; targetTable?: string }) =>
-    http.get<ApiResponse<AuditLog[]>>('/audit-logs', { params }).then(data),
+  list: (params?: AuditLogQuery) =>
+    http.get<ApiResponse<AuditLogPage>>('/audit-logs', { params }).then(data),
+  get: (id: number) => http.get<ApiResponse<AuditLog>>(`/audit-logs/${id}`).then(data),
 };

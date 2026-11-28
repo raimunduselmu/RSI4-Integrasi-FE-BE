@@ -9,17 +9,24 @@ import { requestId } from './middlewares/requestId.ts';
 import { auditLogRouter } from './routes/auditLogRouter.ts';
 import { authRouter } from './routes/authRouter.ts';
 import { devRouter } from './routes/devRouter.ts';
+import { flagRouter } from './routes/flagRouter.ts';
 import { menuRouter } from './routes/menuRouter.ts';
 import { orderRouter } from './routes/orderRouter.ts';
+import { profileRouter } from './routes/profileRouter.ts';
+import { reviewRouter } from './routes/reviewRouter.ts';
 import { stallRouter } from './routes/stallRouter.ts';
+import { userRouter } from './routes/userRouter.ts';
+import { originGuard } from './middlewares/originGuard.ts';
 
 const app: Application = express();
 
 app.disable('x-powered-by');
+app.set('trust proxy', env.trustProxy);
 app.use(requestId);
 app.use(corsMiddleware);
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
+app.use(originGuard);
 
 app.get('/health', async (_req, res) => {
   try {
@@ -47,7 +54,12 @@ app.use('/api/auth', authRouter);
 app.use('/api/stalls', stallRouter);
 app.use('/api/menu', menuRouter);
 app.use('/api/orders', orderRouter);
+app.use('/api/profile', profileRouter);
+app.use('/api/users', userRouter);
 app.use('/api/audit-logs', auditLogRouter);
+// Router review/like/flag memakai path lengkap (/stalls/:id/reviews, /reviews/:id, /flags).
+app.use('/api', reviewRouter);
+app.use('/api', flagRouter);
 
 // Endpoint bantu pengujian. Tidak didaftarkan di production.
 if (env.nodeEnv !== 'production') {

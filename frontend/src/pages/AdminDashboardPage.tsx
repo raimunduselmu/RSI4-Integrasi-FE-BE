@@ -28,17 +28,16 @@ import {
   textareaClass,
 } from '../components/ui.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
-import { auditApi, flagsApi, reviewsApi, stallsApi, usersApi } from '../lib/api.ts';
+import { flagsApi, reviewsApi, stallsApi, usersApi } from '../lib/api.ts';
+import { AuditLogPanel } from '../components/AuditLogPanel.tsx';
 import {
-  formatAuditAction,
-  formatAuditTarget,
   formatDate,
   formatFlagStatus,
   formatRating,
   formatRole,
 } from '../lib/format.ts';
 import { getApiErrorMessage } from '../lib/http.ts';
-import type { AuditLog, Flag, FlagStatus, Review, Stall, User, UserRole } from '../types/api.ts';
+import type { Flag, FlagStatus, Review, Stall, User, UserRole } from '../types/api.ts';
 
 type AdminTab = 'users' | 'stalls' | 'moderation' | 'audit';
 
@@ -70,7 +69,6 @@ export function AdminDashboardPage() {
   const [stalls, setStalls] = useState<Stall[]>([]);
   const [flags, setFlags] = useState<Flag[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -91,19 +89,17 @@ export function AdminDashboardPage() {
     setError(null);
 
     try {
-      const [userData, stallData, flagData, reviewData, auditData] = await Promise.all([
+      const [userData, stallData, flagData, reviewData] = await Promise.all([
         usersApi.list(),
         stallsApi.list(),
         flagsApi.list(),
         reviewsApi.manage(),
-        auditApi.list(),
       ]);
 
       setUsers(userData);
       setStalls(stallData);
       setFlags(flagData);
       setReviews(reviewData);
-      setAuditLogs(auditData);
     } catch (loadError) {
       setError(getApiErrorMessage(loadError));
     } finally {
@@ -602,48 +598,7 @@ export function AdminDashboardPage() {
           </div>
         </section>
       ) : (
-        <section>
-          <h2 className="mb-3 flex items-center gap-2 text-xl font-bold">
-            <ScrollText className="size-5 text-primary" aria-hidden="true" />
-            Riwayat Aktivitas
-          </h2>
-          {auditLogs.length === 0 ? (
-            <EmptyState
-              icon={ScrollText}
-              title="Belum ada aktivitas"
-              message="Perubahan data penting akan tercatat di sini."
-            />
-          ) : (
-            <Card className="overflow-x-auto">
-              <table className="w-full min-w-[620px] text-left text-sm">
-                <thead className="border-b border-border bg-surface-muted text-[11px] uppercase tracking-wider text-text-muted">
-                  <tr>
-                    <th className="px-4 py-3 font-bold">Waktu</th>
-                    <th className="px-4 py-3 font-bold">Pengguna</th>
-                    <th className="px-4 py-3 font-bold">Aktivitas</th>
-                    <th className="px-4 py-3 font-bold">Objek</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.map((log) => (
-                    <tr key={log.id} className="border-b border-border last:border-0">
-                      <td className="whitespace-nowrap px-4 py-3 text-xs text-text-muted">
-                        {formatDate(log.createdAt)}
-                      </td>
-                      <td className="px-4 py-3 font-semibold">{log.userName}</td>
-                      <td className="px-4 py-3">
-                        <Badge tone="primary">{formatAuditAction(log.action)}</Badge>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-xs text-text-muted">
-                        {formatAuditTarget(log.targetTable)} #{log.targetId}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Card>
-          )}
-        </section>
+        <AuditLogPanel />
       )}
 
       {ownerModalOpen ? (
