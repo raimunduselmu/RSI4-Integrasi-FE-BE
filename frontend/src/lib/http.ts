@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { ApiErrorBody } from '../types/api.ts';
 
-const baseURL = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:3000/api';
+const baseURL = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:3002/api';
 
 export const http = axios.create({
   baseURL,

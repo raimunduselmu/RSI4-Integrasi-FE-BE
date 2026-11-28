@@ -2,36 +2,36 @@ import { Router } from 'express';
 import { MenuController } from '../controllers/menuController.ts';
 import { authenticate } from '../middlewares/auth.ts';
 import { authorize } from '../middlewares/authorize.ts';
-import { validate } from '../middlewares/validate.ts';
-import { idParamSchema } from '../schemas/common.ts';
-import { menuInputSchema, menuQuerySchema } from '../schemas/menuSchema.ts';
+import { validateBody } from '../middlewares/validate.ts';
+import { menuInputSchema } from '../schemas/menuSchema.ts';
 
 const menuRouter = Router();
 const menuController = new MenuController();
 
-menuRouter.get('/', validate(menuQuerySchema, 'query'), menuController.list);
-menuRouter.get('/:id', validate(idParamSchema, 'params'), menuController.get);
+// Katalog menu tetap publik.
+menuRouter.get('/', menuController.getMenus);
+menuRouter.get('/:id', menuController.getMenu);
+
+// CRUD menu hanya untuk owner yang login. Service tetap memeriksa ownership.
 menuRouter.post(
   '/',
   authenticate,
-  authorize('admin', 'owner'),
-  validate(menuInputSchema, 'body'),
-  menuController.create,
+  authorize('owner'),
+  validateBody(menuInputSchema, 'Data menu tidak valid.'),
+  menuController.createMenu,
 );
 menuRouter.put(
   '/:id',
   authenticate,
-  authorize('admin', 'owner'),
-  validate(idParamSchema, 'params'),
-  validate(menuInputSchema, 'body'),
-  menuController.update,
+  authorize('owner'),
+  validateBody(menuInputSchema, 'Data menu tidak valid.'),
+  menuController.updateMenu,
 );
 menuRouter.delete(
   '/:id',
   authenticate,
-  authorize('admin', 'owner'),
-  validate(idParamSchema, 'params'),
-  menuController.remove,
+  authorize('owner'),
+  menuController.deleteMenu,
 );
 
 export { menuRouter };

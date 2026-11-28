@@ -1,41 +1,50 @@
 import type { Request, Response } from 'express';
-import { getValidated } from '../middlewares/validate.ts';
 import { getUser } from '../middlewares/auth.ts';
 import type { LoginInput, RegisterInput } from '../schemas/authSchema.ts';
 import { AuthService } from '../services/authService.ts';
 import { clearAuthCookie, setAuthCookie } from '../utils/cookie.ts';
 
 export class AuthController {
-  private authService: AuthService;
+  constructor(private readonly authService: AuthService = new AuthService()) {}
 
-  constructor(authService: AuthService = new AuthService()) {
-    this.authService = authService;
-  }
+  register = async (req: Request, res: Response): Promise<void> => {
+    const input = req.body as RegisterInput;
+    const data = await this.authService.register(input);
 
-  register = async (_req: Request, res: Response): Promise<void> => {
-    const input = getValidated<RegisterInput>(res, 'body');
-    const user = await this.authService.register(input);
-
-    res.status(201).json({ status: 'success', data: user });
+    // Sengaja tidak memasang cookie: user diarahkan ke login agar toast
+    // "pendaftaran berhasil" dan "login berhasil" tetap terpisah.
+    res.status(201).json({
+      status: 'success',
+      message: 'Akun berhasil dibuat. Silakan masuk.',
+      data,
+    });
   };
 
-login = async (_req: Request, res: Response): Promise<void> => {
-    const input = getValidated<LoginInput>(res, 'body');
+  login = async (req: Request, res: Response): Promise<void> => {
+    const input = req.body as LoginInput;
     const result = await this.authService.login(input);
 
     setAuthCookie(res, result.token);
-    res.status(200).json({ status: 'success', data: result.user });
+    res.status(200).json({
+      status: 'success',
+      message: 'Berhasil masuk ke MaemBolo.',
+      data: result.user,
+    });
   };
 
   me = async (req: Request, res: Response): Promise<void> => {
-    const user = getUser(req);
-    const data = await this.authService.me(user.id);
+    const currentUser = getUser(req);
+    const data = await this.authService.me(currentUser.id);
 
     res.status(200).json({ status: 'success', data });
   };
 
   logout = async (_req: Request, res: Response): Promise<void> => {
     clearAuthCookie(res);
-    res.status(204).send();
+    res.status(200).json({
+      status: 'success',
+      message: 'Berhasil keluar dari MaemBolo.',
+      data: { loggedOut: true },
+    });
   };
 }

@@ -9,13 +9,13 @@ npm install
 npm run dev
 ```
 
-Salin `.env.example` menjadi `.env` bila backend tidak berada di `http://localhost:3000/api`:
+Salin `.env.example` menjadi `.env` bila backend tidak berada di `http://localhost:3002/api`:
 
 ```dotenv
-VITE_API_BASE_URL=http://localhost:3000/api
+VITE_API_BASE_URL=http://localhost:3002/api
 ```
 
-Pastikan `CORS_ORIGIN` backend sama dengan origin Vite, misalnya `http://localhost:5173`.
+Pastikan `CORS_ORIGIN` backend sama dengan origin Vite, misalnya `http://localhost:5174`.
 
 ## Perintah
 

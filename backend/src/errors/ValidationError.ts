@@ -1,13 +1,8 @@
-import { AppError } from './AppError.ts';
-
-export interface ValidationIssue {
-  field: string;
-  message: string;
-}
+import { AppError, type ErrorDetail } from './AppError.ts';
 
 export class ValidationError extends AppError {
-  constructor(public readonly issues: ValidationIssue[]) {
-    super(400, 'Validasi gagal', issues);
+  constructor(details: ErrorDetail[], message = 'Data menu tidak valid.') {
+    super(400, 'VALIDATION_ERROR', message, details);
     this.name = 'ValidationError';
   }
 }

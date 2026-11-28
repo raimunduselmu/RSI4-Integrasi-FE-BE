@@ -1,8 +1,12 @@
-import { AppError } from './AppError.ts';
+import { AppError, type ErrorDetail } from './AppError.ts';
 
 export class NotFoundError extends AppError {
-  constructor(message = 'Data tidak ditemukan') {
-    super(404, message);
+  constructor(
+    code: string,
+    message: string,
+    details?: ErrorDetail[],
+  ) {
+    super(404, code, message, details);
     this.name = 'NotFoundError';
   }
 }

@@ -1,38 +1,55 @@
-import sql from 'mssql';
-import type { AuditLogDto } from '../dtos/auditDto.ts';
-import type { AuditQuery } from '../schemas/auditSchema.ts';
+import type sql from 'mssql';
+import type { AuditLogPageDto } from '../dtos/auditLogDto.ts';
 import {
   AuditLogRepository,
-  type AuditLogRow,
-  type CreateAuditLogInput,
+  type AuditEntry,
 } from '../repositories/auditLogRepository.ts';
+import type { AuditLogQuery } from '../schemas/auditLogSchema.ts';
+import type { AuthUser } from '../types/user.ts';
 
 export class AuditLogService {
-  private auditLogRepository: AuditLogRepository;
+  constructor(
+    private readonly auditLogRepository: AuditLogRepository = new AuditLogRepository(),
+  ) {}
 
-  constructor(auditLogRepository: AuditLogRepository = new AuditLogRepository()) {
-    this.auditLogRepository = auditLogRepository;
+  /** Dipanggil di dalam transaksi mutasi bisnis supaya audit ikut atomik. */
+  async record(
+    entry: AuditEntry,
+    transaction?: sql.Transaction,
+  ): Promise<void> {
+    await this.auditLogRepository.insert(entry, transaction);
   }
 
-  private toDto(row: AuditLogRow): AuditLogDto {
+  /**
+   * Login tetap berhasil walau penulisan audit gagal. Kegagalan audit tidak
+   * boleh mengunci pengguna dari aplikasi.
+   */
+  async recordLogin(user: AuthUser): Promise<void> {
+    try {
+      await this.record({
+        userId: user.id,
+        action: 'LOGIN',
+        targetTable: 'USERS',
+        targetId: user.id,
+        metadata: { role: user.role },
+      });
+    } catch (error) {
+      console.error('Audit LOGIN gagal dicatat:', error);
+    }
+  }
+
+  async list(query: AuditLogQuery): Promise<AuditLogPageDto> {
+    const { items, total } = await this.auditLogRepository.findPage(query);
+    const totalPages = total === 0 ? 0 : Math.ceil(total / query.pageSize);
+
     return {
-      id: row.id,
-      userId: row.userId,
-      userName: row.userName,
-      action: row.action,
-      targetTable: row.targetTable,
-      targetId: row.targetId,
-      metadata: row.metadata,
-      createdAt: row.createdAt ? row.createdAt.toISOString() : null,
+      items,
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages,
+      },
     };
-  }
-
-  async record(input: CreateAuditLogInput, transaction?: sql.Transaction): Promise<void> {
-    await this.auditLogRepository.create(input, transaction);
-  }
-
-  async list(params: AuditQuery): Promise<AuditLogDto[]> {
-    const rows = await this.auditLogRepository.findAll(params);
-    return rows.map((row) => this.toDto(row));
   }
 }

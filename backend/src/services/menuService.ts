@@ -1,27 +1,21 @@
+import { withTransaction } from '../db/transaction.ts';
 import type { MenuDto } from '../dtos/menuDto.ts';
 import { AppError } from '../errors/AppError.ts';
-import { ForbiddenError } from '../errors/ForbiddenError.ts';
+import { ConflictError } from '../errors/ConflictError.ts';
 import { NotFoundError } from '../errors/NotFoundError.ts';
 import { MenuRepository, type MenuRow } from '../repositories/menuRepository.ts';
 import { StallRepository } from '../repositories/stallRepository.ts';
-import type { MenuInput, MenuQuery } from '../schemas/menuSchema.ts';
+import type { CreateMenuInput } from '../schemas/menuSchema.ts';
 import type { AuthUser } from '../types/user.ts';
 import { AuditLogService } from './auditLogService.ts';
+import { canManageStall } from './menuOwnership.ts';
 
 export class MenuService {
-  private menuRepository: MenuRepository;
-  private stallRepository: StallRepository;
-  private auditLogService: AuditLogService;
-
   constructor(
-    menuRepository: MenuRepository = new MenuRepository(),
-    stallRepository: StallRepository = new StallRepository(),
-    auditLogService: AuditLogService = new AuditLogService(),
-  ) {
-    this.menuRepository = menuRepository;
-    this.stallRepository = stallRepository;
-    this.auditLogService = auditLogService;
-  }
+    private readonly menuRepository: MenuRepository = new MenuRepository(),
+    private readonly stallRepository: StallRepository = new StallRepository(),
+    private readonly auditLogService: AuditLogService = new AuditLogService(),
+  ) {}
 
   private toDto(row: MenuRow): MenuDto {
     return {
@@ -29,95 +23,195 @@ export class MenuService {
       stallId: row.stallId,
       stallName: row.stallName,
       name: row.name,
-      price: Number(row.price),
-      isAvailable: Boolean(row.isAvailable),
+      category: row.category,
+      price: row.price,
+      description: row.description,
+      isAvailable: row.isAvailable,
     };
   }
 
-  async list(params: MenuQuery): Promise<MenuDto[]> {
-    const rows = await this.menuRepository.findAll({
-      stallId: params.stallId,
-      search: params.search,
-      available: params.available === undefined ? undefined : params.available === 'true',
-    });
-
+  async getAllMenus(): Promise<MenuDto[]> {
+    const rows = await this.menuRepository.findAll();
     return rows.map((row) => this.toDto(row));
   }
 
-  async get(id: number): Promise<MenuDto> {
+  async getMenuById(id: number): Promise<MenuDto> {
     const row = await this.menuRepository.findById(id);
-    if (!row) throw new NotFoundError('Menu tidak ditemukan');
+
+    if (!row) {
+      throw new NotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+    }
+
     return this.toDto(row);
   }
 
-  async create(input: MenuInput, user: AuthUser): Promise<MenuDto> {
-    const stall = await this.stallRepository.findById(input.stallId);
-    if (!stall) throw new NotFoundError('Warung tidak ditemukan');
+  private async ensureStallOwned(stallId: number, user: AuthUser): Promise<void> {
+    const stall = await this.stallRepository.findById(stallId);
 
-    if (user.role === 'owner' && stall.ownerId !== user.id) {
-      throw new ForbiddenError('Kamu hanya bisa menambah menu pada warung milikmu');
+    if (!stall) {
+      throw new NotFoundError('STALL_NOT_FOUND', 'Warung tidak ditemukan.', [
+        { field: 'stallId', message: 'Warung yang dipilih tidak ditemukan.' },
+      ]);
     }
 
-    const row = await this.menuRepository.create(input);
-    if (!row) throw new AppError(500, 'Menu gagal dibuat');
+    if (!canManageStall(stall.ownerId, user)) {
+      throw new AppError(
+        403,
+        'STALL_FORBIDDEN',
+        'Anda hanya dapat mengelola menu pada warung milik Anda.',
+        [{ field: 'stallId', message: 'Warung ini bukan milik akun Anda.' }],
+      );
+    }
+  }
 
-    await this.auditLogService.record({
-      userId: user.id,
-      action: 'CREATE_MENU',
-      targetTable: 'MENU_ITEMS',
-      targetId: row.id,
-      metadata: { name: row.name, stallId: row.stallId },
+  private async ensureNameAvailable(
+    name: string,
+    stallId: number,
+    excludeId?: number,
+  ): Promise<void> {
+    const exists = await this.menuRepository.existsByNameInStall(
+      name,
+      stallId,
+      excludeId,
+    );
+
+    if (exists) {
+      throw new ConflictError(
+        'MENU_NAME_TAKEN',
+        'Nama menu sudah dipakai di warung ini.',
+        [{ field: 'name', message: 'Gunakan nama menu yang berbeda.' }],
+      );
+    }
+  }
+
+  private changedFields(before: MenuDto, after: MenuDto): string[] {
+    const fields: Array<
+      keyof Pick<
+        MenuDto,
+        'stallId' | 'name' | 'category' | 'price' | 'description' | 'isAvailable'
+      >
+    > = ['stallId', 'name', 'category', 'price', 'description', 'isAvailable'];
+
+    return fields.filter((field) => before[field] !== after[field]);
+  }
+
+  async createMenu(input: CreateMenuInput, user: AuthUser): Promise<MenuDto> {
+    await this.ensureStallOwned(input.stallId, user);
+    await this.ensureNameAvailable(input.name, input.stallId);
+
+    return withTransaction(async (transaction) => {
+      const created = await this.menuRepository.create(input, transaction);
+
+      if (!created) {
+        throw new AppError(
+          500,
+          'INTERNAL_ERROR',
+          'Menu gagal disimpan. Silakan coba lagi.',
+        );
+      }
+
+      const data = this.toDto(created);
+
+      await this.auditLogService.record(
+        {
+          userId: user.id,
+          action: 'CREATE_MENU',
+          targetTable: 'MENU_ITEMS',
+          targetId: data.id,
+          metadata: { after: data },
+        },
+        transaction,
+      );
+
+      return data;
     });
-
-    return this.toDto(row);
   }
 
-  async update(id: number, input: MenuInput, user: AuthUser): Promise<MenuDto> {
+  async updateMenu(
+    id: number,
+    input: CreateMenuInput,
+    user: AuthUser,
+  ): Promise<MenuDto> {
     const current = await this.menuRepository.findById(id);
-    if (!current) throw new NotFoundError('Menu tidak ditemukan');
 
-    if (user.role === 'owner' && current.stallOwnerId !== user.id) {
-      throw new ForbiddenError('Kamu hanya bisa mengubah menu warung milikmu');
+    if (!current) {
+      throw new NotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
     }
 
-    const targetStall = await this.stallRepository.findById(input.stallId);
-    if (!targetStall) throw new NotFoundError('Warung tidak ditemukan');
-
-    if (user.role === 'owner' && targetStall.ownerId !== user.id) {
-      throw new ForbiddenError('Kamu hanya bisa memindahkan menu ke warung milikmu');
+    if (!canManageStall(current.stallOwnerId, user)) {
+      throw new AppError(
+        403,
+        'MENU_FORBIDDEN',
+        'Anda hanya dapat mengubah menu milik warung Anda.',
+        [{ field: 'id', message: 'Menu ini bukan milik akun Anda.' }],
+      );
     }
 
-    const row = await this.menuRepository.update(id, input);
-    if (!row) throw new NotFoundError('Menu tidak ditemukan');
+    await this.ensureStallOwned(input.stallId, user);
+    await this.ensureNameAvailable(input.name, input.stallId, id);
 
-    await this.auditLogService.record({
-      userId: user.id,
-      action: 'UPDATE_MENU',
-      targetTable: 'MENU_ITEMS',
-      targetId: row.id,
-      metadata: { name: row.name, stallId: row.stallId },
+    return withTransaction(async (transaction) => {
+      const updated = await this.menuRepository.update(id, input, transaction);
+
+      if (!updated) {
+        throw new NotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+      }
+
+      const before = this.toDto(current);
+      const after = this.toDto(updated);
+
+      await this.auditLogService.record(
+        {
+          userId: user.id,
+          action: 'UPDATE_MENU',
+          targetTable: 'MENU_ITEMS',
+          targetId: id,
+          metadata: {
+            before,
+            after,
+            changed: this.changedFields(before, after),
+          },
+        },
+        transaction,
+      );
+
+      return after;
     });
-
-    return this.toDto(row);
   }
 
-  async delete(id: number, user: AuthUser): Promise<void> {
+  async deleteMenu(id: number, user: AuthUser): Promise<void> {
     const current = await this.menuRepository.findById(id);
-    if (!current) throw new NotFoundError('Menu tidak ditemukan');
 
-    if (user.role === 'owner' && current.stallOwnerId !== user.id) {
-      throw new ForbiddenError('Kamu hanya bisa menghapus menu warung milikmu');
+    if (!current) {
+      throw new NotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
     }
 
-    const removed = await this.menuRepository.remove(id);
-    if (!removed) throw new NotFoundError('Menu tidak ditemukan');
+    if (!canManageStall(current.stallOwnerId, user)) {
+      throw new AppError(
+        403,
+        'MENU_FORBIDDEN',
+        'Anda hanya dapat menghapus menu milik warung Anda.',
+        [{ field: 'id', message: 'Menu ini bukan milik akun Anda.' }],
+      );
+    }
 
-    await this.auditLogService.record({
-      userId: user.id,
-      action: 'DELETE_MENU',
-      targetTable: 'MENU_ITEMS',
-      targetId: id,
-      metadata: { name: current.name, stallId: current.stallId },
+    return withTransaction(async (transaction) => {
+      const deleted = await this.menuRepository.delete(id, transaction);
+
+      if (!deleted) {
+        throw new NotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+      }
+
+      await this.auditLogService.record(
+        {
+          userId: user.id,
+          action: 'DELETE_MENU',
+          targetTable: 'MENU_ITEMS',
+          targetId: id,
+          metadata: { before: this.toDto(current) },
+        },
+        transaction,
+      );
     });
   }
 }

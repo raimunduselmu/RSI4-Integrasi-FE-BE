@@ -14,7 +14,7 @@ const config: sql.config = {
   pool: {
     max: 10,
     min: 0,
-    idleTimeoutMillis: 30000,
+    idleTimeoutMillis: 30_000,
   },
 };
 
@@ -24,7 +24,7 @@ export function getPool(): Promise<sql.ConnectionPool> {
   if (!poolPromise) {
     poolPromise = new sql.ConnectionPool(config)
       .connect()
-      .catch((error) => {
+      .catch((error: unknown) => {
         poolPromise = null;
         throw error;
       });
