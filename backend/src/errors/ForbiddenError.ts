@@ -1,8 +1,8 @@
 import { AppError } from './AppError.ts';
 
 export class ForbiddenError extends AppError {
-  constructor(message = 'Kamu tidak berhak mengakses resource ini') {
-    super(403, message);
+  constructor(message = 'Anda tidak memiliki akses ke operasi ini.') {
+    super(403, 'FORBIDDEN', message);
     this.name = 'ForbiddenError';
   }
 }

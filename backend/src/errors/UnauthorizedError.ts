@@ -1,8 +1,8 @@
 import { AppError } from './AppError.ts';
 
 export class UnauthorizedError extends AppError {
-  constructor(message = 'Sesi tidak valid atau sudah berakhir') {
-    super(401, message);
+  constructor(message = 'Silakan login terlebih dahulu.') {
+    super(401, 'UNAUTHORIZED', message);
     this.name = 'UnauthorizedError';
   }
 }

@@ -1,29 +1,37 @@
-import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import type { ZodTypeAny } from 'zod';
-import { ValidationError, type ValidationIssue } from '../errors/ValidationError.ts';
+import type { RequestHandler } from 'express';
+import type { ZodError, ZodTypeAny } from 'zod';
+import type { ErrorDetail } from '../errors/AppError.ts';
+import { ValidationError } from '../errors/ValidationError.ts';
 
-export type RequestSource = 'body' | 'query' | 'params';
-
-export function validate(schema: ZodTypeAny, source: RequestSource): RequestHandler {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req[source]);
-
-    if (!result.success) {
-      const issues: ValidationIssue[] = result.error.issues.map((issue) => ({
-        field: issue.path.join('.') || source,
-        message: issue.message,
-      }));
-      return next(new ValidationError(issues));
+function toDetails(error: ZodError): ErrorDetail[] {
+  return error.issues.map((issue) => {
+    if (issue.code === 'unrecognized_keys') {
+      return {
+        field: 'body',
+        message: `Field tidak dikenal: ${(issue.keys ?? []).join(', ')}.`,
+      };
     }
 
-    const validated = (res.locals.validated ?? {}) as Record<RequestSource, unknown>;
-    validated[source] = result.data;
-    res.locals.validated = validated;
-    return next();
-  };
+    return {
+      field: issue.path.length > 0 ? String(issue.path[0]) : 'body',
+      message: issue.message,
+    };
+  });
 }
 
-export function getValidated<T>(res: Response, source: RequestSource): T {
-  const validated = (res.locals.validated ?? {}) as Record<RequestSource, unknown>;
-  return validated[source] as T;
+/**
+ * Satu tempat untuk mengubah ZodError menjadi kontrak error aplikasi.
+ * Controller tidak perlu menulis try/catch validasi sendiri.
+ */
+export function validateBody(schema: ZodTypeAny, message?: string): RequestHandler {
+  return (req, _res, next) => {
+    const result = schema.safeParse(req.body);
+
+    if (!result.success) {
+      return next(new ValidationError(toDetails(result.error), message));
+    }
+
+    req.body = result.data;
+    return next();
+  };
 }
