@@ -19,10 +19,12 @@ export const menuInputSchema = z
       .trim()
       .min(2, 'Nama menu minimal 2 karakter.')
       .max(100, 'Nama menu maksimal 100 karakter.'),
-    category: z.enum(['makanan', 'minuman', 'camilan'], {
-      required_error: 'Kategori menu wajib dipilih.',
-      invalid_type_error: 'Kategori menu tidak valid.',
-    }),
+    category: z
+      .enum(['makanan', 'minuman', 'camilan'], {
+        required_error: 'Kategori menu wajib dipilih.',
+        invalid_type_error: 'Kategori menu tidak valid.',
+      })
+      .default('makanan'),
     price: z
       .number({
         required_error: 'Harga wajib diisi.',

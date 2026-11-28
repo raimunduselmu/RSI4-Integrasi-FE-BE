@@ -7,6 +7,8 @@ import { UserRepository, type UserRow } from '../repositories/userRepository.ts'
 import type { LoginInput, RegisterInput } from '../schemas/authSchema.ts';
 import { AuditLogService } from './auditLogService.ts';
 import { signToken } from './tokenService.ts';
+import type { AuthUser } from '../types/user.ts';
+import type { RequestContext } from '../utils/requestContext.ts';
 
 function isUniqueViolation(error: unknown): boolean {
   const dbError = error as { number?: number };
@@ -33,7 +35,10 @@ export class AuthService {
    * Email tidak dikenal dan password salah sengaja memakai pesan yang sama,
    * supaya penyerang tidak bisa menebak email mana yang terdaftar.
    */
-  async login(input: LoginInput): Promise<{ user: AuthUserDto; token: string }> {
+  async login(
+    input: LoginInput,
+    context: RequestContext,
+  ): Promise<{ user: AuthUserDto; token: string }> {
     const row = await this.userRepository.findByEmail(input.email);
 
     if (!row) {
@@ -49,6 +54,9 @@ export class AuthService {
     }
 
     if (!passwordValid) {
+      // Email terdaftar tetapi password salah: catat LOGIN dengan result failed.
+      // Email tidak terdaftar tidak dicatat karena user_id wajib merujuk USERS.
+      await this.auditLogService.recordLogin(row, context, 'failed');
       throw new UnauthorizedError('Email atau password tidak sesuai.');
     }
 
@@ -56,7 +64,7 @@ export class AuthService {
     const token = signToken(user);
 
     // Best-effort: kegagalan audit tidak boleh menggagalkan login.
-    await this.auditLogService.recordLogin(user);
+    await this.auditLogService.recordLogin(user, context, 'success');
 
     return { user, token };
   }
@@ -102,6 +110,15 @@ export class AuthService {
 
       throw error;
     }
+  }
+
+  /**
+   * Logout selalu berhasil. Jika sesi masih valid, LOGOUT dicatat secara
+   * best-effort; kegagalan audit tidak memengaruhi respons.
+   */
+  async logout(user: AuthUser | undefined, context: RequestContext): Promise<void> {
+    if (!user) return;
+    await this.auditLogService.recordLogout(user, context);
   }
 
   async me(userId: number): Promise<AuthUserDto> {

@@ -2,14 +2,15 @@
   "name": "hands-on-1-audit-log-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Backend Hands-on 1 Pertemuan 09 - audit log, transaksi atomik, dan riwayat admin",
+  "description": "Backend Sistem Review Kantin - Tugas 5 validasi, error handling, dan audit log",
   "main": "src/index.ts",
   "scripts": {
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test:unit": "node --import tsx --test tests/auditLogSchema.test.ts tests/menuSchema.test.ts tests/authSchema.test.ts tests/menuOwnership.test.ts tests/orderSchema.test.ts",
-    "test:integration": "node --import tsx --test tests/api.test.ts"
+    "test:unit": "node --import tsx --test tests/auditLogSchema.test.ts tests/menuSchema.test.ts tests/authSchema.test.ts tests/menuOwnership.test.ts tests/orderSchema.test.ts tests/authAudit.test.ts",
+    "test:integration": "node --import tsx --test tests/api.test.ts",
+    "test": "npm run test:unit && npm run test:integration"
   },
   "keywords": [],
   "author": "",

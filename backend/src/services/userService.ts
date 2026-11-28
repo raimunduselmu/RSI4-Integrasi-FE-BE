@@ -7,6 +7,7 @@ import { NotFoundError } from '../errors/NotFoundError.ts';
 import { UserRepository, type UserRow } from '../repositories/userRepository.ts';
 import type { UserRole } from '../types/user.ts';
 import type { CreateOwnerInput, UserQuery } from '../schemas/userSchema.ts';
+import { withTransaction } from '../db/transaction.ts';
 import { AuditLogService } from './auditLogService.ts';
 
 export class UserService {
@@ -27,7 +28,7 @@ export class UserService {
       name: row.name,
       email: row.email,
       role: row.role,
-      createdAt: row.createdAt ? row.createdAt.toISOString() : null,
+      createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
     };
   }
 
@@ -41,21 +42,26 @@ export class UserService {
     if (existing) throw new ConflictError('Email sudah terdaftar');
 
     const passwordHash = await bcrypt.hash(input.password, env.bcryptSaltRounds);
-    const row = await this.userRepository.create({
-      name: input.name,
-      email: input.email,
-      passwordHash,
-      role: 'owner',
-    });
+    const row = await withTransaction(async (transaction) => {
+      const created = await this.userRepository.create(
+        { name: input.name, email: input.email, passwordHash, role: 'owner' },
+        transaction,
+      );
 
-    if (!row) throw new ConflictError('User owner gagal dibuat');
+      if (!created) throw new ConflictError('User owner gagal dibuat');
 
-    await this.auditLogService.record({
-      userId: actorId,
-      action: 'CREATE_OWNER',
-      targetTable: 'USERS',
-      targetId: row.id,
-      metadata: { email: row.email, role: row.role },
+      await this.auditLogService.record(
+        {
+          userId: actorId,
+          action: 'CREATE_USER',
+          targetTable: 'USERS',
+          targetId: created.id,
+          metadata: { role: created.role },
+        },
+        transaction,
+      );
+
+      return created;
     });
 
     return this.toDto(row);
@@ -76,15 +82,22 @@ export class UserService {
       }
     }
 
-    const updated = await this.userRepository.updateRole(id, role);
-    if (!updated) throw new NotFoundError('User tidak ditemukan');
+    const updated = await withTransaction(async (transaction) => {
+      const row = await this.userRepository.updateRole(id, role, transaction);
+      if (!row) throw new NotFoundError('User tidak ditemukan');
 
-    await this.auditLogService.record({
-      userId: actorId,
-      action: 'UPDATE_USER_ROLE',
-      targetTable: 'USERS',
-      targetId: updated.id,
-      metadata: { from: target.role, to: role },
+      await this.auditLogService.record(
+        {
+          userId: actorId,
+          action: 'UPDATE_USER',
+          targetTable: 'USERS',
+          targetId: row.id,
+          metadata: { before: { role: target.role }, after: { role }, changed: ['role'] },
+        },
+        transaction,
+      );
+
+      return row;
     });
 
     return this.toDto(updated);

@@ -19,12 +19,35 @@ const dateOnly = z
     );
   }, 'Tanggal tidak valid.');
 
+/** Query string berupa teks: hanya digit tanpa tanda/desimal/eksponen yang diterima. */
+function positiveInt(field: string) {
+  return z
+    .string({ invalid_type_error: `${field} harus dikirim satu kali.` })
+    .trim()
+    .regex(/^[1-9]\d*$/, `${field} harus bilangan bulat positif.`)
+    .transform(Number)
+    .refine((value) => Number.isSafeInteger(value) && value <= 2_147_483_647, {
+      message: `${field} terlalu besar.`,
+    });
+}
+
 export const auditLogQuerySchema = z
   .object({
-    page: z.coerce.number().int().min(1).default(1),
-    pageSize: z.coerce.number().int().min(1).max(100).default(20),
-    action: z.string().trim().max(50).optional(),
-    targetTable: z.string().trim().max(50).optional(),
+    page: z.coerce
+      .number({ invalid_type_error: 'page harus berupa angka.' })
+      .int('page harus bilangan bulat.')
+      .min(1, 'page minimal 1.')
+      .default(1),
+    pageSize: z.coerce
+      .number({ invalid_type_error: 'pageSize harus berupa angka.' })
+      .int('pageSize harus bilangan bulat.')
+      .min(1, 'pageSize minimal 1.')
+      .max(100, 'pageSize maksimal 100.')
+      .default(20),
+    action: z.string().trim().max(50, 'action maksimal 50 karakter.').optional(),
+    targetTable: z.string().trim().max(50, 'targetTable maksimal 50 karakter.').optional(),
+    targetId: positiveInt('targetId').optional(),
+    userId: positiveInt('userId').optional(),
     from: dateOnly.optional(),
     to: dateOnly.optional(),
   })
@@ -44,10 +67,19 @@ export function parseAuditLogQuery(raw: unknown): AuditLogQuery {
   const result = auditLogQuerySchema.safeParse(raw);
 
   if (!result.success) {
-    const details = result.error.issues.map((issue) => ({
-      field: issue.path.length > 0 ? String(issue.path[0]) : 'query',
-      message: issue.message,
-    }));
+    const details = result.error.issues.map((issue) => {
+      if (issue.code === 'unrecognized_keys') {
+        return {
+          field: 'query',
+          message: `Parameter tidak dikenal: ${issue.keys.join(', ')}.`,
+        };
+      }
+
+      return {
+        field: issue.path.length > 0 ? String(issue.path[0]) : 'query',
+        message: issue.message,
+      };
+    });
 
     throw new ValidationError(details, 'Parameter filter audit tidak valid.');
   }

@@ -225,10 +225,7 @@ before(async () => {
 after(async () => {
   const pool = await getPool();
 
-  await pool
-    .request()
-    .input('baseline', auditBaselineId)
-    .query('DELETE FROM dbo.AUDIT_LOGS WHERE id > @baseline');
+  // AUDIT_LOGS append-only: catatan audit hasil pengujian sengaja tidak dihapus.
 
   for (const orderId of createdOrderIds) {
     await pool.request().input('id', orderId).query('DELETE FROM dbo.ORDER_ITEMS WHERE order_id = @id');
@@ -239,12 +236,8 @@ after(async () => {
     await pool.request().input('id', id).query('DELETE FROM dbo.MENU_ITEMS WHERE id = @id');
   }
 
-  if (registeredEmail) {
-    await pool
-      .request()
-      .input('email', registeredEmail)
-      .query('DELETE FROM dbo.USERS WHERE email = @email');
-  }
+  // Akun hasil register tidak dihapus: akun ini sudah punya catatan LOGIN di
+  // AUDIT_LOGS (FK user_id) dan audit bersifat append-only.
 
   await new Promise<void>((resolve, reject) => {
     server.close((error) => {
@@ -796,12 +789,86 @@ test('error contract: invalid JSON dan 500 tidak membocorkan stack', async () =>
   assert.ok(!serverBody.message.includes('at '));
 });
 
-test('login mencatat audit LOGIN dengan metadata role', async () => {
+test('login mencatat audit LOGIN dengan role, ip_address, user_agent, dan result', async () => {
+  const response = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+    headers: { 'User-Agent': 'Tugas5-Login-Test/1.0' },
+  });
+  assert.equal(response.status, 200);
+
   const row = await readAudit('LOGIN', adminId);
 
-  assert.ok(row, 'Audit LOGIN untuk admin tidak ditemukan.');
+  assert.ok(row, 'Audit LOGIN untuk admin tidak ditemukan di database.');
+  assert.ok(row.id > auditBaselineId);
   assert.equal(row.targetTable, 'USERS');
-  assert.deepEqual(row.metadata, { role: 'admin' });
+  assert.equal(row.targetId, adminId);
+
+  const meta = row.metadata as Record<string, unknown>;
+  assert.equal(meta.role, 'admin');
+  assert.equal(meta.result, 'success');
+  assert.equal(meta.user_agent, 'Tugas5-Login-Test/1.0');
+  assert.equal(typeof meta.ip_address, 'string');
+  assert.ok(String(meta.ip_address).length > 0);
+  assert.deepEqual(Object.keys(meta).sort(), ['ip_address', 'result', 'role', 'user_agent']);
+});
+
+test('login dengan password salah mencatat LOGIN result failed tanpa menyimpan password', async () => {
+  const wrongPassword = 'password-salah-123';
+  const response = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: ADMIN_EMAIL, password: wrongPassword },
+    headers: { 'User-Agent': 'Tugas5-Failed-Login/1.0' },
+  });
+  assert.equal(response.status, 401);
+
+  const row = await readAudit('LOGIN', adminId);
+  assert.ok(row);
+
+  const meta = row.metadata as Record<string, unknown>;
+  assert.equal(meta.result, 'failed');
+  assert.equal(meta.user_agent, 'Tugas5-Failed-Login/1.0');
+  assert.ok(!JSON.stringify(meta).includes(wrongPassword));
+});
+
+test('logout mencatat audit LOGOUT dengan ip_address dan user_agent', async () => {
+  const session = await login(CUSTOMER_EMAIL, CUSTOMER_PASSWORD);
+  assert.equal(session.response.status, 200);
+
+  const response = await request('/api/auth/logout', {
+    method: 'POST',
+    cookie: session.cookie,
+    headers: { 'User-Agent': 'Tugas5-Logout-Test/1.0' },
+  });
+  assert.equal(response.status, 200);
+
+  const row = await readAudit('LOGOUT', session.id);
+  assert.ok(row, 'Audit LOGOUT tidak ditemukan di database.');
+  assert.ok(row.id > auditBaselineId);
+  assert.equal(row.targetTable, 'USERS');
+  assert.equal(row.targetId, session.id);
+
+  const meta = row.metadata as Record<string, unknown>;
+  assert.equal(meta.role, 'customer');
+  assert.equal(meta.result, 'success');
+  assert.equal(meta.user_agent, 'Tugas5-Logout-Test/1.0');
+  assert.equal(typeof meta.ip_address, 'string');
+  assert.ok(!JSON.stringify(meta).includes(session.cookie.split('=')[1] ?? '###'));
+});
+
+test('logout tanpa sesi tetap 200 dan tidak menulis audit', async () => {
+  const pool = await getPool();
+  const before = await pool
+    .request()
+    .query<{ maxId: number | null }>('SELECT MAX(id) AS maxId FROM dbo.AUDIT_LOGS');
+
+  const response = await request('/api/auth/logout', { method: 'POST' });
+  assert.equal(response.status, 200);
+
+  const after = await pool
+    .request()
+    .query<{ maxId: number | null }>('SELECT MAX(id) AS maxId FROM dbo.AUDIT_LOGS');
+  assert.equal(after.recordset[0]?.maxId, before.recordset[0]?.maxId);
 });
 
 test('CRUD menu menulis CREATE, UPDATE, dan DELETE beserta snapshot', async () => {
@@ -966,4 +1033,162 @@ test('filter dan validasi query audit bekerja', async () => {
 
   const unknown = await request('/api/audit-logs?foo=bar', { cookie: adminCookie });
   assert.equal(unknown.status, 400);
+});
+
+interface AuditItem {
+  id: number;
+  userId: number;
+  userName: string | null;
+  userEmail: string | null;
+  action: string;
+  targetTable: string;
+  targetId: number;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+test('GET /api/audit-logs/:id mengembalikan satu catatan lengkap dengan userName dan userEmail', async () => {
+  const row = await readAudit('LOGIN', adminId);
+  assert.ok(row);
+
+  const response = await request(`/api/audit-logs/${row.id}`, { cookie: adminCookie });
+  assert.equal(response.status, 200);
+
+  const body = await json<{ status: string; data: AuditItem }>(response);
+  assert.equal(body.status, 'success');
+  assert.equal(body.data.id, row.id);
+  assert.equal(body.data.action, 'LOGIN');
+  assert.equal(body.data.userId, adminId);
+  assert.equal(body.data.userEmail, ADMIN_EMAIL);
+  assert.equal(typeof body.data.userName, 'string');
+  assert.equal(body.data.targetTable, 'USERS');
+  assert.equal(body.data.targetId, adminId);
+  assert.equal(typeof body.data.metadata?.ip_address, 'string');
+  assert.equal(typeof body.data.metadata?.user_agent, 'string');
+  assert.ok(!Number.isNaN(Date.parse(body.data.createdAt)));
+});
+
+test('GET /api/audit-logs/:id menolak id tidak ada (404) dan id tidak valid (400)', async () => {
+  const notFound = await request('/api/audit-logs/2147483000', { cookie: adminCookie });
+  assert.equal(notFound.status, 404);
+  const notFoundBody = await json<{ status: string; code: string }>(notFound);
+  assert.equal(notFoundBody.status, 'fail');
+  assert.equal(notFoundBody.code, 'AUDIT_LOG_NOT_FOUND');
+
+  for (const id of ['abc', '0', '-5']) {
+    const invalid = await request(`/api/audit-logs/${id}`, { cookie: adminCookie });
+    assert.equal(invalid.status, 400, `id ${id} seharusnya 400`);
+    const body = await json<{ errors: { field: string }[] }>(invalid);
+    assert.ok(body.errors.some((error) => error.field === 'id'));
+  }
+});
+
+test('GET /api/audit-logs/:id: tanpa token 401, owner/customer 403', async () => {
+  const row = await readAudit('LOGIN', adminId);
+  assert.ok(row);
+
+  const anonymous = await request(`/api/audit-logs/${row.id}`);
+  assert.equal(anonymous.status, 401);
+
+  for (const cookie of [ownerCookie, customerCookie]) {
+    const forbidden = await request(`/api/audit-logs/${row.id}`, { cookie });
+    assert.equal(forbidden.status, 403);
+  }
+});
+
+test('filter targetId dan userId hanya mengembalikan catatan yang sesuai', async () => {
+  const byUser = await request(`/api/audit-logs?userId=${adminId}&pageSize=100`, {
+    cookie: adminCookie,
+  });
+  assert.equal(byUser.status, 200);
+  const byUserBody = await json<{
+    data: { items: AuditItem[]; pagination: { total: number; totalPages: number; pageSize: number } };
+  }>(byUser);
+  assert.ok(byUserBody.data.items.length > 0);
+  assert.ok(byUserBody.data.items.every((item) => item.userId === adminId));
+
+  const pool = await getPool();
+  const expected = await pool
+    .request()
+    .input('userId', adminId)
+    .query<{ total: number }>('SELECT COUNT(*) AS total FROM dbo.AUDIT_LOGS WHERE user_id = @userId');
+  assert.equal(byUserBody.data.pagination.total, Number(expected.recordset[0]?.total));
+  assert.equal(
+    byUserBody.data.pagination.totalPages,
+    Math.ceil(byUserBody.data.pagination.total / byUserBody.data.pagination.pageSize),
+  );
+
+  const combined = await request(
+    `/api/audit-logs?targetId=${adminId}&targetTable=USERS&action=LOGIN&userId=${adminId}`,
+    { cookie: adminCookie },
+  );
+  assert.equal(combined.status, 200);
+  const combinedBody = await json<{ data: { items: AuditItem[] } }>(combined);
+  assert.ok(combinedBody.data.items.length > 0);
+  assert.ok(
+    combinedBody.data.items.every(
+      (item) =>
+        item.targetId === adminId &&
+        item.userId === adminId &&
+        item.targetTable === 'USERS' &&
+        item.action === 'LOGIN',
+    ),
+  );
+
+  const empty = await request('/api/audit-logs?userId=2147483000', { cookie: adminCookie });
+  const emptyBody = await json<{ data: { items: AuditItem[]; pagination: { total: number; totalPages: number } } }>(empty);
+  assert.equal(emptyBody.data.items.length, 0);
+  assert.equal(emptyBody.data.pagination.total, 0);
+  assert.equal(emptyBody.data.pagination.totalPages, 0);
+
+  for (const query of ['targetId=0', 'targetId=-1', 'targetId=abc', 'userId=1.5', 'userId=']) {
+    const invalid = await request(`/api/audit-logs?${query}`, { cookie: adminCookie });
+    assert.equal(invalid.status, 400, `${query} seharusnya 400`);
+  }
+});
+
+test('hasil audit terurut created_at DESC lalu id DESC', async () => {
+  const response = await request('/api/audit-logs?pageSize=50', { cookie: adminCookie });
+  const body = await json<{ data: { items: AuditItem[] } }>(response);
+
+  for (let index = 1; index < body.data.items.length; index += 1) {
+    const prev = body.data.items[index - 1];
+    const current = body.data.items[index];
+    const prevTime = Date.parse(prev.createdAt);
+    const currentTime = Date.parse(current.createdAt);
+    assert.ok(
+      prevTime > currentTime || (prevTime === currentTime && prev.id > current.id),
+      `urutan salah pada id ${prev.id} -> ${current.id}`,
+    );
+  }
+});
+
+test('database menolak UPDATE dan DELETE langsung pada AUDIT_LOGS', async () => {
+  const pool = await getPool();
+  const sample = await readAudit('LOGIN', adminId);
+  assert.ok(sample);
+
+  // 50010 = trigger append-only, 229 = permission DENY untuk user aplikasi.
+  const isRejected = (error: unknown) => {
+    const number = (error as { number?: number }).number;
+    return number === 50010 || number === 229;
+  };
+
+  await assert.rejects(
+    pool
+      .request()
+      .input('id', sample.id)
+      .query("UPDATE dbo.AUDIT_LOGS SET action = N'TAMPERED' WHERE id = @id"),
+    isRejected,
+  );
+
+  await assert.rejects(
+    pool.request().input('id', sample.id).query('DELETE FROM dbo.AUDIT_LOGS WHERE id = @id'),
+    isRejected,
+  );
+
+  const after = await readAudit('LOGIN', adminId);
+  assert.ok(after);
+  assert.equal(after.id, sample.id);
+  assert.equal(after.action, 'LOGIN');
 });

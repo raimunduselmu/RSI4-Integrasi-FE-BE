@@ -72,14 +72,19 @@ test('nama menu maksimal 100 karakter', () => {
   assert.ok(error.details?.some((detail) => detail.field === 'name'));
 });
 
-test('kategori wajib dan harus dikenal', () => {
-  for (const category of ['', 'lainnya', undefined]) {
+test('kategori harus dikenal', () => {
+  for (const category of ['', 'lainnya']) {
     const error = expectValidationError({ ...validPayload, category });
     assert.ok(
       error.details?.some((detail) => detail.field === 'category'),
       `kategori ${String(category)} seharusnya ditolak`,
     );
   }
+});
+
+test('kategori kosong memakai default makanan (form frontend tanpa kategori)', () => {
+  const { category: _omit, ...withoutCategory } = validPayload;
+  assert.equal(parseCreateMenuInput(withoutCategory).category, 'makanan');
 });
 
 test('harga wajib diisi', () => {

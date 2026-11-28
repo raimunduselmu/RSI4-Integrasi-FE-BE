@@ -7,6 +7,7 @@ import { UnauthorizedError } from '../errors/UnauthorizedError.ts';
 import type { UserDto } from '../dtos/userDto.ts';
 import { UserRepository, type UserRow } from '../repositories/userRepository.ts';
 import type { ChangePasswordInput, UpdateProfileInput } from '../schemas/profileSchema.ts';
+import { withTransaction } from '../db/transaction.ts';
 import { AuditLogService } from './auditLogService.ts';
 
 export class ProfileService {
@@ -27,7 +28,7 @@ export class ProfileService {
       name: row.name,
       email: row.email,
       role: row.role,
-      createdAt: row.createdAt ? row.createdAt.toISOString() : null,
+      createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
     };
   }
 
@@ -50,20 +51,33 @@ export class ProfileService {
       }
     }
 
-    const updated = await this.userRepository.updateProfile(
-      userId,
-      input.name ?? current.name,
-      nextEmail,
-    );
+    const updated = await withTransaction(async (transaction) => {
+      const row = await this.userRepository.updateProfile(
+        userId,
+        input.name ?? current.name,
+        nextEmail,
+        transaction,
+      );
 
-    if (!updated) throw new NotFoundError('User tidak ditemukan');
+      if (!row) throw new NotFoundError('User tidak ditemukan');
 
-    await this.auditLogService.record({
-      userId,
-      action: 'UPDATE_PROFILE',
-      targetTable: 'USERS',
-      targetId: userId,
-      metadata: { email: updated.email },
+      const changed = [
+        ...(row.name !== current.name ? ['name'] : []),
+        ...(row.email !== current.email ? ['email'] : []),
+      ];
+
+      await this.auditLogService.record(
+        {
+          userId,
+          action: 'UPDATE_USER',
+          targetTable: 'USERS',
+          targetId: userId,
+          metadata: { changed },
+        },
+        transaction,
+      );
+
+      return row;
     });
 
     return this.toDto(updated);
@@ -83,15 +97,21 @@ export class ProfileService {
     if (!valid) throw new AppError(400, 'Password lama tidak sesuai');
 
     const passwordHash = await bcrypt.hash(input.newPassword, env.bcryptSaltRounds);
-    const updated = await this.userRepository.updatePassword(userId, passwordHash);
+    await withTransaction(async (transaction) => {
+      const updated = await this.userRepository.updatePassword(userId, passwordHash, transaction);
+      if (!updated) throw new NotFoundError('User tidak ditemukan');
 
-    if (!updated) throw new NotFoundError('User tidak ditemukan');
-
-    await this.auditLogService.record({
-      userId,
-      action: 'CHANGE_PASSWORD',
-      targetTable: 'USERS',
-      targetId: userId,
+      // Hanya mencatat field yang berubah; hash password tidak pernah disimpan.
+      await this.auditLogService.record(
+        {
+          userId,
+          action: 'UPDATE_USER',
+          targetTable: 'USERS',
+          targetId: userId,
+          metadata: { changed: ['password'] },
+        },
+        transaction,
+      );
     });
   }
 }

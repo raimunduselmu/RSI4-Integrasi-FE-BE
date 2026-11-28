@@ -67,13 +67,14 @@ function toDto(row: AuditLogRow): AuditLogDto {
   };
 }
 
+// created_at disimpan dalam UTC (SYSUTCDATETIME), jadi batas hari juga UTC.
 function startOfDay(value: string): Date {
-  return new Date(`${value}T00:00:00`);
+  return new Date(`${value}T00:00:00.000Z`);
 }
 
 function endOfDayExclusive(value: string): Date {
   const date = startOfDay(value);
-  date.setDate(date.getDate() + 1);
+  date.setUTCDate(date.getUTCDate() + 1);
   return date;
 }
 
@@ -82,21 +83,32 @@ function applyFilters(request: sql.Request, query: AuditLogQuery): string {
 
   if (query.action) {
     request.input('action', sql.NVarChar(50), query.action);
-    conditions.push('a.action = @action');
+    // Kolasi default SQL Server case-insensitive; COLLATE ..._CS_AS membuat filter cocok persis.
+    conditions.push('a.action = @action COLLATE Latin1_General_CS_AS');
   }
 
   if (query.targetTable) {
     request.input('targetTable', sql.NVarChar(50), query.targetTable);
-    conditions.push('a.target_table = @targetTable');
+    conditions.push('a.target_table = @targetTable COLLATE Latin1_General_CS_AS');
+  }
+
+  if (query.targetId !== undefined) {
+    request.input('targetId', sql.Int, query.targetId);
+    conditions.push('a.target_id = @targetId');
+  }
+
+  if (query.userId !== undefined) {
+    request.input('userId', sql.Int, query.userId);
+    conditions.push('a.user_id = @userId');
   }
 
   if (query.from) {
-    request.input('from', startOfDay(query.from));
+    request.input('from', sql.DateTime2(0), startOfDay(query.from));
     conditions.push('a.created_at >= @from');
   }
 
   if (query.to) {
-    request.input('to', endOfDayExclusive(query.to));
+    request.input('to', sql.DateTime2(0), endOfDayExclusive(query.to));
     conditions.push('a.created_at < @to');
   }
 
@@ -129,6 +141,18 @@ export class AuditLogRepository {
         VALUES
           (@userId, @action, @targetTable, @targetId, @metadata)
       `);
+  }
+
+  /** Detail satu catatan; userName/userEmail diambil dari USERS lewat join. */
+  async findById(id: number): Promise<AuditLogDto | null> {
+    const pool = await getPool();
+    const result = await pool
+      .request()
+      .input('id', sql.Int, id)
+      .query<AuditLogRow>(`${auditSelect} WHERE a.id = @id`);
+
+    const row = result.recordset[0];
+    return row ? toDto(row) : null;
   }
 
   async findPage(

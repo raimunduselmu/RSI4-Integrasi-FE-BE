@@ -80,3 +80,34 @@ test('filter aksi dan target di-trim', () => {
   assert.equal(query.from, '2026-11-01');
   assert.equal(query.to, '2026-11-10');
 });
+
+test('targetId dan userId berupa string angka dikonversi ke integer', () => {
+  const query = parseAuditLogQuery({ targetId: '12', userId: '3' });
+
+  assert.equal(query.targetId, 12);
+  assert.equal(query.userId, 3);
+});
+
+test('targetId dan userId harus bilangan bulat positif', () => {
+  for (const raw of [
+    { targetId: '0' },
+    { targetId: '-1' },
+    { targetId: 'abc' },
+    { targetId: '1.5' },
+    { targetId: '1e3' },
+    { userId: '' },
+    { userId: ['1', '2'] },
+    { userId: '99999999999' },
+  ]) {
+    const error = expectValidationError(raw);
+    assert.ok(
+      error.details?.some((detail) => detail.field === 'targetId' || detail.field === 'userId'),
+      `query ${JSON.stringify(raw)} seharusnya ditolak`,
+    );
+  }
+});
+
+test('parameter tidak dikenal ditolak dengan pesan yang jelas', () => {
+  const error = expectValidationError({ target_id: '1' });
+  assert.ok(error.details?.some((detail) => detail.field === 'query'));
+});

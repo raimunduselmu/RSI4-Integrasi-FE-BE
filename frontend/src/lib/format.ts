@@ -13,27 +13,29 @@ const flagStatusLabels: Record<FlagStatus, string> = {
 };
 
 const auditActionLabels: Record<string, string> = {
-  CHANGE_PASSWORD: 'Mengubah password',
+  LOGIN: 'Masuk',
+  LOGOUT: 'Keluar',
   CREATE_FLAG: 'Melaporkan review',
+  UPDATE_FLAG: 'Memperbarui laporan',
   CREATE_MENU: 'Menambah menu',
-  CREATE_OWNER: 'Membuat akun pemilik',
-  CREATE_REVIEW: 'Menulis review',
-  CREATE_STALL: 'Menambah warung',
-  DELETE_MENU: 'Menghapus menu',
-  DELETE_REVIEW: 'Menghapus review',
-  DELETE_STALL: 'Menghapus warung',
-  REGISTER_CUSTOMER: 'Mendaftar sebagai pelanggan',
-  UPDATE_FLAG_STATUS: 'Memperbarui laporan',
   UPDATE_MENU: 'Mengubah menu',
-  UPDATE_PROFILE: 'Memperbarui profil',
+  DELETE_MENU: 'Menghapus menu',
+  CREATE_ORDER: 'Membuat pesanan',
+  UPDATE_ORDER_STATUS: 'Mengubah status pesanan',
+  CREATE_REVIEW: 'Menulis review',
   UPDATE_REVIEW: 'Mengubah review',
+  DELETE_REVIEW: 'Menghapus review',
+  CREATE_STALL: 'Menambah warung',
   UPDATE_STALL: 'Mengubah warung',
-  UPDATE_USER_ROLE: 'Mengubah peran pengguna',
+  DELETE_STALL: 'Menghapus warung',
+  CREATE_USER: 'Membuat akun',
+  UPDATE_USER: 'Mengubah data pengguna',
 };
 
 const auditTargetLabels: Record<string, string> = {
   FLAGS: 'Laporan',
   MENU_ITEMS: 'Menu',
+  ORDERS: 'Pesanan',
   REVIEWS: 'Review',
   STALLS: 'Warung',
   USERS: 'Pengguna',
@@ -48,11 +50,11 @@ export function formatFlagStatus(status: FlagStatus): string {
 }
 
 export function formatAuditAction(action: string): string {
-  return auditActionLabels[action] ?? 'Aktivitas pengguna';
+  return auditActionLabels[action] ?? action;
 }
 
 export function formatAuditTarget(target: string): string {
-  return auditTargetLabels[target] ?? 'Data';
+  return auditTargetLabels[target] ?? target;
 }
 
 export function formatCurrency(value: number): string {

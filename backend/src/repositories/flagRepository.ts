@@ -52,11 +52,11 @@ export class FlagRepository {
       `);
 
     const id = result.recordset[0]?.id;
-    return id ? this.findById(id) : null;
+    return id ? this.findById(id, transaction) : null;
   }
 
-  async findById(id: number): Promise<FlagRow | null> {
-    const request = await createRequest();
+  async findById(id: number, transaction?: sql.Transaction): Promise<FlagRow | null> {
+    const request = await createRequest(transaction);
     const result = await request
       .input('id', sql.Int, id)
       .query<FlagRow>(`${flagSelect} WHERE f.id = @id`);
@@ -94,7 +94,7 @@ export class FlagRepository {
       `);
 
     const updatedId = result.recordset[0]?.id;
-    return updatedId ? this.findById(updatedId) : null;
+    return updatedId ? this.findById(updatedId, transaction) : null;
   }
 
   async removeByReviewId(reviewId: number, transaction?: sql.Transaction): Promise<void> {

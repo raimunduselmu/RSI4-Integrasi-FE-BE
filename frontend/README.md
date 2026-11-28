@@ -37,7 +37,7 @@ npm run preview
 | `/profile` | login | Ubah profil dan password |
 | `/reviews` | customer | Kelola review sendiri |
 | `/owner` | owner | Warung, menu, dan moderasi review milik sendiri |
-| `/admin` | admin | User, warung, flag/review, audit log |
+| `/admin` | admin | User, warung, flag/review, audit log (filter, pagination, modal detail) |
 | `/forbidden` | login | Role tidak sesuai |
 | `*` | publik | Halaman 404 |
 
@@ -52,5 +52,5 @@ npm run preview
 ## Keterbatasan
 
 - Dependency baru (`axios`, `react-router-dom`, Tailwind v4, Lucide) harus diinstal dengan `npm install`.
-- Belum ada automated test.
-- Halaman admin/owner memuat beberapa endpoint sekaligus; belum ada pagination.
+- Belum ada automated test frontend.
+- Pagination server-side baru tersedia di tab Audit.

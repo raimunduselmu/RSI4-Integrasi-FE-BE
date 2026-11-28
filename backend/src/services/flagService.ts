@@ -5,6 +5,7 @@ import { FlagRepository, type FlagRow } from '../repositories/flagRepository.ts'
 import { ReviewRepository } from '../repositories/reviewRepository.ts';
 import type { CreateFlagInput, FlagQuery, UpdateFlagInput } from '../schemas/flagSchema.ts';
 import type { AuthUser } from '../types/user.ts';
+import { withTransaction } from '../db/transaction.ts';
 import { AuditLogService } from './auditLogService.ts';
 
 export class FlagService {
@@ -33,7 +34,7 @@ export class FlagService {
       stallName: row.stallName,
       reason: row.reason,
       status: row.status,
-      createdAt: row.createdAt ? row.createdAt.toISOString() : null,
+      createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
     };
   }
 
@@ -41,15 +42,27 @@ export class FlagService {
     const review = await this.reviewRepository.findById(reviewId);
     if (!review) throw new NotFoundError('Review tidak ditemukan');
 
-    const row = await this.flagRepository.create(reviewId, user.id, input.reason ?? null);
-    if (!row) throw new AppError(500, 'Flag gagal dibuat');
+    const row = await withTransaction(async (transaction) => {
+      const created = await this.flagRepository.create(
+        reviewId,
+        user.id,
+        input.reason ?? null,
+        transaction,
+      );
+      if (!created) throw new AppError(500, 'Flag gagal dibuat');
 
-    await this.auditLogService.record({
-      userId: user.id,
-      action: 'CREATE_FLAG',
-      targetTable: 'FLAGS',
-      targetId: row.id,
-      metadata: { reviewId, reason: input.reason ?? null },
+      await this.auditLogService.record(
+        {
+          userId: user.id,
+          action: 'CREATE_FLAG',
+          targetTable: 'FLAGS',
+          targetId: created.id,
+          metadata: { reviewId, reason: input.reason ?? null },
+        },
+        transaction,
+      );
+
+      return created;
     });
 
     return this.toDto(row);
@@ -64,15 +77,22 @@ export class FlagService {
     const current = await this.flagRepository.findById(id);
     if (!current) throw new NotFoundError('Flag tidak ditemukan');
 
-    const row = await this.flagRepository.updateStatus(id, input.status);
-    if (!row) throw new NotFoundError('Flag tidak ditemukan');
+    const row = await withTransaction(async (transaction) => {
+      const updated = await this.flagRepository.updateStatus(id, input.status, transaction);
+      if (!updated) throw new NotFoundError('Flag tidak ditemukan');
 
-    await this.auditLogService.record({
-      userId: user.id,
-      action: 'UPDATE_FLAG_STATUS',
-      targetTable: 'FLAGS',
-      targetId: row.id,
-      metadata: { from: current.status, to: input.status },
+      await this.auditLogService.record(
+        {
+          userId: user.id,
+          action: 'UPDATE_FLAG',
+          targetTable: 'FLAGS',
+          targetId: updated.id,
+          metadata: { before: current.status, after: input.status },
+        },
+        transaction,
+      );
+
+      return updated;
     });
 
     return this.toDto(row);

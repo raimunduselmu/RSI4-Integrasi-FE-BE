@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { AuthController } from '../controllers/authController.ts';
-import { authenticate } from '../middlewares/auth.ts';
+import { authenticate, optionalAuthenticate } from '../middlewares/auth.ts';
 import { validateBody } from '../middlewares/validate.ts';
 import { loginSchema, registerSchema } from '../schemas/authSchema.ts';
 
@@ -18,6 +18,8 @@ authRouter.post(
   authController.login,
 );
 authRouter.get('/me', authenticate, authController.me);
-authRouter.post('/logout', authController.logout);
+// optionalAuthenticate: sesi yang sudah kedaluwarsa tetap bisa logout,
+// tetapi LOGOUT hanya diaudit jika pelakunya diketahui dari cookie.
+authRouter.post('/logout', optionalAuthenticate, authController.logout);
 
 export { authRouter };
